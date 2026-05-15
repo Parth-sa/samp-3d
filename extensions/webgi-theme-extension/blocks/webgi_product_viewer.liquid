@@ -1,0 +1,546 @@
+{%- assign selected_product = block.settings.product | default: product -%}
+{%- if selected_product -%}
+  {%- assign first_3d_model = selected_product.media | where: 'media_type', 'model' | first -%}
+{%- endif -%}
+
+{{ 'webgi-shopify.css' | asset_url | stylesheet_tag }}
+
+{% if first_3d_model %}
+  {%- assign model_url = first_3d_model.sources.first.url -%}
+  {%- assign viewer_js_url = 'webgi-viewer.js' | asset_url -%}
+  {%- assign draco_decoder_url = 'draco_decoder.js' | asset_url -%}
+
+  <div
+    class="webgi-viewer-only"
+    id="webgi-viewer-only-{{ block.id }}"
+    style="--webgi-viewer-bg: #{{ block.settings.background_color | default: 'ffffff' }}; --webgi-viewer-desktop: {{ block.settings.desktop_viewer_size | default: 720 }}px; --webgi-viewer-mobile: {{ block.settings.mobile_viewer_size | default: 400 }}px;"
+    {{ block.shopify_attributes }}
+  >
+    <div
+      class="webgi-viewer-frame"
+      id="webgi-product-viewer-{{ block.id }}"
+    >
+      <div class="webgi-viewer-background" aria-hidden="true">
+        <img class="webgi-viewer-background-image" alt="background">
+      </div>
+      <div class="webgi-viewer-loader" id="loader">
+        <svg width="36" height="36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="18" cy="18" r="14" stroke="#ddd" stroke-width="2"/>
+          <circle cx="18" cy="18" r="14" stroke="#c9a646" stroke-width="2" stroke-dasharray="22 66" stroke-linecap="round"/>
+        </svg>
+        <p>Loading LARA Ring...</p>
+      </div>
+
+      <div id="frontend-error" class="webgi-viewer-error" hidden></div>
+      <canvas
+        id="webgi-canvas"
+        width="1600"
+        height="1600"
+      ></canvas>
+      <div class="webgi-zoom-controls" aria-label="Zoom controls">
+        <button type="button" class="webgi-zoom-button" data-webgi-zoom="in" aria-label="Zoom in">+</button>
+        <button type="button" class="webgi-zoom-button" data-webgi-zoom="out" aria-label="Zoom out">-</button>
+        <button
+          type="button"
+          class="webgi-zoom-button webgi-reset-button"
+          data-webgi-reset-view
+          aria-label="Reset view"
+        >
+          Reset
+        </button>
+      </div>
+      <script>
+        document.addEventListener('DOMContentLoaded', () => {
+          const canvas = document.getElementById('webgi-canvas');
+          if (canvas) canvas.style.touchAction = 'none';
+        });
+      </script>
+      {% if block.settings.show_metal_switcher != false %}
+        <div
+          class="webgi-metal-switcher webgi-metal-switcher--overlay"
+          data-webgi-metal-switcher
+          aria-label="Metal color options"
+        >
+          <button
+            type="button"
+            class="webgi-metal-switcher-toggle"
+            data-webgi-metal-toggle
+            aria-expanded="false"
+            aria-controls="webgi-metal-options-{{ block.id }}"
+          >
+            Metal Color
+          </button>
+          <div
+            class="webgi-metal-switcher-options"
+            id="webgi-metal-options-{{ block.id }}"
+            data-webgi-metal-options
+            role="radiogroup"
+            aria-label="Metal color"
+            hidden
+          >
+            <button
+              type="button"
+              class="webgi-metal-option"
+              data-metal-option="rose"
+              data-metal-color="#{{ block.settings.rose_gold_color | default: 'dfb4b0' }}"
+              aria-pressed="false"
+            >
+              Rose
+            </button>
+            <button
+              type="button"
+              class="webgi-metal-option"
+              data-metal-option="yellow"
+              data-metal-color="#{{ block.settings.yellow_gold_color | default: 'd6b15f' }}"
+              aria-pressed="false"
+            >
+              Yellow
+            </button>
+            <button
+              type="button"
+              class="webgi-metal-option"
+              data-metal-option="silver"
+              data-metal-color="#{{ block.settings.silver_color | default: 'd7dce2' }}"
+              aria-pressed="false"
+            >
+              Silver
+            </button>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div id="setup-status" hidden></div>
+  <div id="file-name" hidden></div>
+  <input id="glb-input" type="file" accept=".glb" hidden>
+  <div id="dropzone" hidden></div>
+  <button id="start-viewer" type="button" hidden></button>
+
+  <script>
+    window.WEBGI_VIEWER_CONFIG = {
+
+      topOffsetPercent: {{ block.settings.top_offset_percent | default: 0 }},
+      bottomOffsetPercent: {{ block.settings.bottom_offset_percent | default: 0 }},
+      centerShiftPercent: {
+        x: {{ block.settings.center_shift_x | default: 0 }},
+        y: {{ block.settings.center_shift_y | default: 0 }},
+        z: {{ block.settings.center_shift_z | default: 0 }}
+      },
+      modelRotation: {
+        x: {{ block.settings.model_rotation_x | default: -8 }} / 100,
+        y: {{ block.settings.model_rotation_y | default: 35 }} / 100
+      },
+      cameraOffsetPercent: {
+        x: {{ block.settings.camera_offset_x | default: 5 }},
+        y: {{ block.settings.camera_offset_y | default: 45 }},
+        z: {{ block.settings.camera_offset_z | default: 0 }}
+      },
+      modelPath: {{ model_url | json }},
+      dracoDecoderPath: {{ draco_decoder_url | json }}.replace(/[^/]+$/, ''),
+      environmentPath: {{ block.settings.metal_environment_url | default: block.settings.environment_url | json }},
+      diamondEnvironmentPath: {{ block.settings.diamond_environment_url | default: block.settings.metal_environment_url | default: block.settings.environment_url | json }},
+      backgroundColor: '#{{ block.settings.background_color | default: 'ffffff' }}',
+      initialZoomPercent: {{ block.settings.initial_zoom_percent | default: 60 }},
+      minZoomDistancePercent: {{ block.settings.min_zoom_distance | default: 160 }},
+      maxZoomDistancePercent: {{ block.settings.max_zoom_distance | default: 1000 }},
+      initialVerticalPercent: {{ block.settings.initial_vertical_percent | default: 10 }},
+      metal: {
+        color: '#{{ block.settings.metal_color | default: 'dfc3c1' }}',
+        metalness: {{ block.settings.metal_metalness | default: 100 }} / 100,
+        roughness: {{ block.settings.metal_roughness | default: 0 }} / 100,
+        envMapIntensity: {{ block.settings.metal_reflection | default: 220 }} / 100
+      },
+      metalOptions: {
+        default: {{ block.settings.default_metal_option | default: 'rose' | json }},
+        presets: {
+          rose: '#{{ block.settings.rose_gold_color | default: 'dfb4b0' }}',
+          yellow: '#{{ block.settings.yellow_gold_color | default: 'd6b15f' }}',
+          silver: '#{{ block.settings.silver_color | default: 'd7dce2' }}'
+        }
+      },
+      diamond: {
+        color: '#{{ block.settings.diamond_color | default: 'ffffff' }}',
+        transmission: {{ block.settings.diamond_transmission | default: 95 }} / 100,
+        ior: {{ block.settings.diamond_ior | default: 260 }} / 100,
+        thickness: {{ block.settings.diamond_thickness | default: 45 }} / 100,
+        sparkle: {{ block.settings.diamond_env_intensity | default: 230 }} / 100
+      }
+    };
+
+    (function() {
+      const root = document.getElementById('webgi-viewer-only-{{ block.id }}');
+      if (!root) return;
+      const bg = '#{{ block.settings.background_color | default: 'ffffff' }}';
+      const image = {{ block.settings.background_image_url | default: '' | json }};
+      root.style.setProperty('--webgi-viewer-bg', bg);
+      const frame = root.querySelector('.webgi-viewer-frame');
+      const canvas = root.querySelector('#webgi-canvas');
+      const backgroundLayer = root.querySelector('.webgi-viewer-background');
+      const backgroundImage = root.querySelector('.webgi-viewer-background-image');
+      const metalSwitcher = root.querySelector('[data-webgi-metal-switcher]');
+      const metalToggle = root.querySelector('[data-webgi-metal-toggle]');
+      const metalOptions = root.querySelector('[data-webgi-metal-options]');
+      if (backgroundLayer) backgroundLayer.style.background = 'transparent';
+      if (backgroundImage) {
+        if (image) {
+          backgroundImage.src = image;
+          backgroundImage.hidden = false;
+        } else {
+          backgroundImage.removeAttribute('src');
+          backgroundImage.hidden = true;
+        }
+      }
+      if (frame) frame.style.background = 'transparent';
+      if (canvas) canvas.style.background = 'transparent';
+
+      if (metalToggle && metalOptions && metalSwitcher) {
+        const setMetalSwitcherOpen = (isOpen) => {
+          metalSwitcher.classList.toggle('is-open', isOpen);
+          metalToggle.setAttribute('aria-expanded', String(isOpen));
+          metalOptions.hidden = !isOpen;
+        };
+
+        setMetalSwitcherOpen(false);
+        metalToggle.addEventListener('click', () => {
+          setMetalSwitcherOpen(!metalSwitcher.classList.contains('is-open'));
+        });
+      }
+
+      root.querySelectorAll('[data-webgi-zoom]').forEach((button) => {
+        button.addEventListener('click', () => {
+          if (!canvas) return;
+          const zoomType = button.getAttribute('data-webgi-zoom');
+          if (typeof window.WEBGI_ZOOM_BY_STEP === 'function') {
+            window.WEBGI_ZOOM_BY_STEP(zoomType === 'in' ? -1 : 1);
+            return;
+          }
+          const deltaY = zoomType === 'in' ? -120 : 120;
+          const event = new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true });
+          canvas.dispatchEvent(event);
+        });
+      });
+
+      const resetButton = root.querySelector('[data-webgi-reset-view]');
+      if (resetButton) {
+        resetButton.addEventListener('click', () => {
+          if (typeof window.WEBGI_RESET_VIEW === 'function') {
+            window.WEBGI_RESET_VIEW();
+          }
+        });
+      }
+
+      const optionButtons = Array.from(root.querySelectorAll('[data-metal-option]'));
+      const defaultOption = window.WEBGI_VIEWER_CONFIG?.metalOptions?.default || 'rose';
+      const setActiveMetalOption = (optionName) => {
+        optionButtons.forEach((button) => {
+          const isActive = button.getAttribute('data-metal-option') === optionName;
+          button.classList.toggle('is-active', isActive);
+          button.setAttribute('aria-pressed', String(isActive));
+        });
+      };
+
+      optionButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+          const optionName = button.getAttribute('data-metal-option');
+          const color = button.getAttribute('data-metal-color');
+          if (!color) return;
+          window.WEBGI_VIEWER_CONFIG = window.WEBGI_VIEWER_CONFIG || {};
+          window.WEBGI_VIEWER_CONFIG.metal = window.WEBGI_VIEWER_CONFIG.metal || {};
+          window.WEBGI_VIEWER_CONFIG.metal.color = color;
+          if (window.WEBGI_VIEWER_CONFIG.metalOptions) {
+            window.WEBGI_VIEWER_CONFIG.metalOptions.default = optionName;
+          }
+          setActiveMetalOption(optionName);
+          if (typeof window.WEBGI_SET_METAL_COLOR === 'function') {
+            window.WEBGI_SET_METAL_COLOR(color);
+          }
+        });
+      });
+
+      setActiveMetalOption(defaultOption);
+      const initialButton = root.querySelector(`[data-metal-option="${defaultOption}"]`);
+      if (initialButton) {
+        const initialColor = initialButton.getAttribute('data-metal-color');
+        if (initialColor) {
+          window.WEBGI_VIEWER_CONFIG.metal.color = initialColor;
+        }
+      }
+    })();
+  </script>
+  <script src="{{ viewer_js_url }}" defer></script>
+{% else %}
+  <div class="webgi-no-model" {{ block.shopify_attributes }}>
+    <p>Upload a 3D model to this product to enable the viewer.</p>
+    <p>Products -> Media -> Add your patched .glb file.</p>
+  </div>
+{% endif %}
+
+{% schema %}
+{
+  "name": "WebGI product viewer",
+  "target": "section",
+  "settings": [
+    { "type": "product", "id": "product", "label": "Product", "autofill": true },
+    {
+      "type": "range",
+      "id": "desktop_viewer_size",
+      "label": "Desktop viewer size",
+      "min": 320,
+      "max": 900,
+      "step": 20,
+      "default": 720,
+      "unit": "px"
+    },
+    {
+      "type": "range",
+      "id": "mobile_viewer_size",
+      "label": "Mobile viewer size",
+      "min": 260,
+      "max": 500,
+      "step": 20,
+      "default": 400,
+      "unit": "px"
+    },
+    {
+      "type": "range",
+      "id": "initial_zoom_percent",
+      "label": "Initial zoom percent",
+      "min": 20,
+      "max": 100,
+      "step": 5,
+      "default": 60,
+      "unit": "%"
+    },
+    {
+      "type": "range",
+      "id": "min_zoom_distance",
+      "label": "Min zoom distance",
+      "min": 50,
+      "max": 800,
+      "step": 10,
+      "default": 160,
+      "unit": "%",
+      "info": "Lower values let shoppers zoom closer on the canvas."
+    },
+    {
+      "type": "range",
+      "id": "max_zoom_distance",
+      "label": "Max zoom distance",
+      "min": 300,
+      "max": 1500,
+      "step": 20,
+      "default": 1000,
+      "unit": "%",
+      "info": "Higher values let shoppers zoom farther out on the canvas."
+    },
+    {
+      "type": "range",
+      "id": "initial_vertical_percent",
+      "label": "Vertical position percent",
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "default": 10,
+      "unit": "%"
+    },
+    {
+      "type": "range",
+      "id": "top_offset_percent",
+      "label": "Top offset percent",
+      "min": -60,
+      "max": 30,
+      "step": 1,
+      "default": -50,
+      "unit": "%",
+      "info": "Positive moves the ring down in the frame."
+    },
+    {
+      "type": "range",
+      "id": "bottom_offset_percent",
+      "label": "Bottom offset percent",
+      "min": -30,
+      "max": 60,
+      "step": 1,
+      "default": 0,
+      "unit": "%",
+      "info": "Positive raises the ring toward the middle."
+    },
+    {
+      "type": "range",
+      "id": "center_shift_x",
+      "label": "Center shift X (%)",
+      "min": -50,
+      "max": 50,
+      "step": 5,
+      "default": 0,
+      "unit": "%",
+      "info": "Positive moves the model right."
+    },
+    {
+      "type": "range",
+      "id": "center_shift_y",
+      "label": "Center shift Y (%)",
+      "min": -50,
+      "max": 50,
+      "step": 5,
+      "default": -20,
+      "unit": "%",
+      "info": "Positive lifts the model up."
+    },
+    {
+      "type": "range",
+      "id": "center_shift_z",
+      "label": "Center shift Z (%)",
+      "min": -50,
+      "max": 50,
+      "step": 5,
+      "default": 0,
+      "unit": "%",
+      "info": "Positive moves the model toward the camera."
+    },
+    {
+      "type": "range",
+      "id": "model_rotation_x",
+      "label": "Model rotation X",
+      "min": -50,
+      "max": 50,
+      "step": 1,
+      "default": -8,
+      "info": "Stored as radians x 100."
+    },
+    {
+      "type": "range",
+      "id": "model_rotation_y",
+      "label": "Model rotation Y",
+      "min": -100,
+      "max": 100,
+      "step": 2,
+      "default": 36,
+      "info": "Stored as radians x 100."
+    },
+    {
+      "type": "range",
+      "id": "camera_offset_x",
+      "label": "Camera X offset (%)",
+      "min": -100,
+      "max": 100,
+      "step": 5,
+      "default": 5,
+      "unit": "%",
+      "info": "Positive moves the camera right."
+    },
+    {
+      "type": "range",
+      "id": "camera_offset_y",
+      "label": "Camera Y offset (%)",
+      "min": -100,
+      "max": 100,
+      "step": 5,
+      "default": 45,
+      "unit": "%",
+      "info": "Positive moves the camera up."
+    },
+    {
+      "type": "range",
+      "id": "camera_offset_z",
+      "label": "Camera Z offset (%)",
+      "min": -100,
+      "max": 100,
+      "step": 5,
+      "default": 0,
+      "unit": "%",
+      "info": "Positive moves the camera farther away."
+    },
+    {
+      "type": "url",
+      "id": "background_image_url",
+      "label": "Background image (optional)",
+      "info": "URL for canvas background image"
+    },
+    { "type": "text", "id": "background_color", "label": "Background color hex", "default": "f5f0e8" },
+    {
+      "type": "url",
+      "id": "metal_environment_url",
+      "label": "Metal HDR URL",
+      "info": "HDR/EXR URL for metal reflections."
+    },
+    {
+      "type": "url",
+      "id": "diamond_environment_url",
+      "label": "Diamond HDR URL",
+      "info": "Currently reserved for future compiled viewer support."
+    },
+    {
+      "type": "url",
+      "id": "environment_url",
+      "label": "Legacy environment URL",
+      "info": "Optional fallback if Metal HDR URL is empty."
+    },
+    { "type": "checkbox", "id": "show_metal_switcher", "label": "Show metal color switcher", "default": true },
+    {
+      "type": "select",
+      "id": "default_metal_option",
+      "label": "Default metal option",
+      "default": "rose",
+      "options": [
+        { "value": "rose", "label": "Rose" },
+        { "value": "yellow", "label": "Yellow" },
+        { "value": "silver", "label": "Silver" }
+      ]
+    },
+    { "type": "text", "id": "rose_gold_color", "label": "Rose gold hex", "default": "dfb4b0" },
+    { "type": "text", "id": "yellow_gold_color", "label": "Yellow gold hex", "default": "d6b15f" },
+    { "type": "text", "id": "silver_color", "label": "Silver hex", "default": "d7dce2" },
+    { "type": "text", "id": "metal_color", "label": "Metal color hex", "default": "dfc3c1" },
+    { "type": "range", "id": "metal_metalness", "label": "Metalness", "min": 0, "max": 100, "step": 5, "default": 100 },
+    { "type": "range", "id": "metal_roughness", "label": "Roughness", "min": 0, "max": 100, "step": 5, "default": 0 },
+    {
+      "type": "range",
+      "id": "metal_reflection",
+      "label": "Reflection",
+      "min": 0,
+      "max": 500,
+      "step": 10,
+      "default": 220
+    },
+    { "type": "text", "id": "diamond_color", "label": "Diamond tint hex", "default": "ffffff" },
+    {
+      "type": "range",
+      "id": "diamond_env_intensity",
+      "label": "Diamond env intensity",
+      "min": 0,
+      "max": 500,
+      "step": 10,
+      "default": 230
+    },
+    {
+      "type": "range",
+      "id": "diamond_transmission",
+      "label": "Diamond transmission",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 95
+    },
+    {
+      "type": "range",
+      "id": "diamond_ior",
+      "label": "Diamond refractive index",
+      "min": 100,
+      "max": 300,
+      "step": 5,
+      "default": 260
+    },
+    {
+      "type": "range",
+      "id": "diamond_thickness",
+      "label": "Diamond thickness",
+      "min": 0,
+      "max": 200,
+      "step": 5,
+      "default": 45
+    }
+  ]
+}
+{% endschema %}
